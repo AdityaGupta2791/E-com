@@ -8,7 +8,7 @@ const signToken = (user) =>
 
 const signup = async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password } = req.body;
     if (!name || !email || !password) {
       return res.status(400).json({
         message: "name, email and password are required"
@@ -22,7 +22,7 @@ const signup = async (req, res) => {
       });
     }
 
-    const user = new User({ name, email, password, role });
+    const user = new User({ name, email, password, role: 'user' });
     await user.save();
 
     const token = signToken(user);

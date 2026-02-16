@@ -126,8 +126,8 @@ const updateProduct = async (req, res) => {
     if (description != null) product.description = description;
     if (category) product.category = category;
     if (stock != null) product.stock = stock;
-    if (new_price) product.new_price = new_price;
-    if (old_price) product.old_price = old_price;
+    if (new_price != null) product.new_price = new_price;
+    if (old_price != null) product.old_price = old_price;
     if (Array.isArray(sizes)) product.sizes = sizes;
 
     await product.save();

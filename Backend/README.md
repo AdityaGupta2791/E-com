@@ -30,6 +30,11 @@ CLOUDINARY_API_SECRET=your_api_secret
 npm run dev
 ```
 
+## Test
+```bash
+npm test
+```
+
 ## Key Routes
 - `POST /api/v1/auth/signup`
 - `POST /api/v1/auth/signin`

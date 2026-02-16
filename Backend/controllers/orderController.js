@@ -1,16 +1,20 @@
 const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
 const Product = require('../models/productModel');
+const {
+  computeOrderTotal,
+  validateRequestedItem,
+  validateProductForOrder,
+} = require('../utils/orderUtils');
 
 // Place an order
 const placeOrder = async (req, res) => {
   try {
     const userId = req.user._id;
-    const { products, totalAmount, address, paymentStatus = 'pending' } = req.body;
+    const { products, address, paymentStatus = 'pending' } = req.body;
 
-    // If products not provided, try to use user's cart
-    let items = products;
-    if (!items || !Array.isArray(items) || items.length === 0) {
+    let requestedItems = products;
+    if (!requestedItems || !Array.isArray(requestedItems) || requestedItems.length === 0) {
       const cart = await Cart.findOne({ user: userId });
       if (!cart || cart.products.length === 0) {
         return res.status(400).json({
@@ -18,53 +22,40 @@ const placeOrder = async (req, res) => {
           message: 'No products provided or no items in cart'
         });
       }
-      // map cart items into order items and include current product price snapshot
-      items = await Promise.all(
-        cart.products.map(async (p) => {
-          const prod = await Product.findById(p.productId);
-          if (!prod) throw new Error('Product not found');
-          if (!Array.isArray(prod.sizes) || !prod.sizes.includes(p.size)) {
-            throw new Error('Invalid size');
-          }
-          if (Number(prod.stock || 0) < Number(p.quantity)) {
-            throw new Error('Not enough stock');
-          }
-          return {
-            productId: p.productId,
-            size: p.size || '',
-            quantity: p.quantity,
-            price: prod ? prod.new_price : 0,
-            name: prod ? prod.name : ''
-          };
-        })
-      );
-    } else {
-      // Ensure price is present for each item (snapshot)
-      items = await Promise.all(
-        items.map(async (p) => {
-          if (!p.productId || !p.quantity) throw new Error('Each product must have productId and quantity');
-          const prod = await Product.findById(p.productId);
-          if (!prod) throw new Error('Product not found');
-          if (!Array.isArray(prod.sizes) || !prod.sizes.includes(p.size)) {
-            throw new Error('Invalid size');
-          }
-          if (Number(prod.stock || 0) < Number(p.quantity)) {
-            throw new Error('Not enough stock');
-          }
-          return {
-            productId: p.productId,
-            size: p.size || '',
-            quantity: p.quantity,
-            price: prod ? prod.new_price : 0,
-            name: prod ? prod.name : ''
-          };
-        })
-      );
+      requestedItems = cart.products;
     }
 
-    // calculate total if not provided
-    const calcTotal = items.reduce((sum, it) => sum + (it.price || 0) * Number(it.quantity || 1), 0);
-    const finalAmount = totalAmount != null ? Number(totalAmount) : calcTotal;
+    const items = [];
+    for (const entry of requestedItems) {
+      const requestError = validateRequestedItem(entry);
+      if (requestError) {
+        return res.status(400).json({
+          success: false,
+          message: requestError
+        });
+      }
+
+      const quantity = Number(entry.quantity);
+      const size = entry.size || '';
+      const product = await Product.findById(entry.productId);
+      const productError = validateProductForOrder(product, size, quantity);
+      if (productError) {
+        return res.status(productError.status).json({
+          success: false,
+          message: productError.message
+        });
+      }
+
+      items.push({
+        productId: entry.productId,
+        size,
+        quantity,
+        price: Number(product.new_price || 0),
+        name: product.name || ''
+      });
+    }
+
+    const finalAmount = computeOrderTotal(items);
 
     const order = new Order({
       user: userId,
@@ -139,8 +130,65 @@ const getAllOrders = async (req, res) => {
   }
 };
 
+// Cancel a user order if it is not shipped yet
+const cancelUserOrder = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { orderId } = req.params;
+
+    const order = await Order.findOne({ _id: orderId, user: userId });
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    if (order.orderStatus === 'cancelled') {
+      await order.populate('products.productId');
+      return res.status(200).json({
+        success: true,
+        message: 'Order already cancelled',
+        order
+      });
+    }
+
+    if (!['pending', 'processing'].includes(order.orderStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order can only be cancelled before shipment'
+      });
+    }
+
+    await Promise.all(
+      (order.products || []).map((item) =>
+        Product.findByIdAndUpdate(item.productId, {
+          $inc: { stock: Number(item.quantity || 1) }
+        })
+      )
+    );
+
+    order.orderStatus = 'cancelled';
+    await order.save();
+    await order.populate('products.productId');
+
+    return res.status(200).json({
+      success: true,
+      message: 'Order cancelled successfully',
+      order
+    });
+  } catch (err) {
+    console.error('cancelUserOrder error:', err.message);
+    return res.status(500).json({
+      success: false,
+      error: 'Server error'
+    });
+  }
+};
+
 module.exports = {
   placeOrder,
   getUserOrders,
-  getAllOrders
+  getAllOrders,
+  cancelUserOrder
 };
