@@ -58,6 +58,7 @@ export function CartProvider({ children }) {
       const productId = product ? product._id : entry.productId;
       return {
         productId,
+        size: entry.size || '',
         quantity: entry.quantity || 1,
         product,
       };

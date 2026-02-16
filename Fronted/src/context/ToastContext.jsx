@@ -31,16 +31,16 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="fixed right-4 top-4 z-50 space-y-2">
+      <div className="fixed right-4 top-5 z-50 space-y-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`rounded-md px-4 py-2 text-sm shadow ${
+            className={`stagger-in min-w-[220px] rounded-xl border px-4 py-2 text-sm font-semibold shadow-lg ${
               toast.type === 'error'
-                ? 'bg-red-600 text-white'
+                ? 'border-red-300 bg-red-50 text-red-700'
                 : toast.type === 'success'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-900 text-white'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                : 'border-teal-300 bg-teal-50 text-teal-700'
             }`}
             role="status"
           >

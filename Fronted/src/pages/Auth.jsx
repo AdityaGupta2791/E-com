@@ -69,8 +69,8 @@ function Auth({ mode }) {
 
   return (
     <section className="mx-auto max-w-md space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">
+      <div className="ui-panel space-y-2 bg-[linear-gradient(140deg,#ffffff_0%,#ecf8f4_100%)] p-6">
+        <h1 className="text-3xl font-semibold text-slate-900">
           {isSignup ? 'Create account' : 'Welcome back'}
         </h1>
         <p className="text-sm text-slate-600">
@@ -80,52 +80,48 @@ function Auth({ mode }) {
         </p>
       </div>
 
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} className="ui-panel space-y-4 p-5">
         {isSignup ? (
-          <label className="flex flex-col gap-1 text-sm">
+          <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
             Name
             <input
               name="name"
               value={form.name}
               onChange={onChange}
-              className="rounded-md border border-slate-300 px-3 py-2"
+              className="ui-input"
               placeholder="Your name"
               required
             />
           </label>
         ) : null}
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
           Email
           <input
             name="email"
             value={form.email}
             onChange={onChange}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="ui-input"
             type="email"
             placeholder="you@email.com"
             required
           />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+        <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
           Password
           <input
             name="password"
             value={form.password}
             onChange={onChange}
-            className="rounded-md border border-slate-300 px-3 py-2"
+            className="ui-input"
             type="password"
-            placeholder="••••••••"
+            placeholder="********"
             required
           />
         </label>
-        {error ? (
-          <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </p>
-        ) : null}
+        {error ? <p className="ui-alert">{error}</p> : null}
         <button
           type="submit"
-          className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="ui-btn-primary w-full rounded-xl px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           disabled={loading}
         >
           {loading ? 'Please wait...' : isSignup ? 'Create account' : 'Login'}
@@ -136,7 +132,7 @@ function Auth({ mode }) {
         {isSignup ? 'Already have an account?' : "Don't have an account?"}{' '}
         <Link
           to={isSignup ? '/login' : '/signup'}
-          className="font-medium text-slate-900 underline"
+          className="font-semibold text-teal-700 hover:text-teal-800"
         >
           {isSignup ? 'Login' : 'Sign up'}
         </Link>

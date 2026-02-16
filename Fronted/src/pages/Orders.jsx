@@ -4,12 +4,22 @@ import api from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { getImageUrl } from '../utils/images.js';
 import { OrdersSkeleton } from '../components/Skeletons.jsx';
+import { useToast } from '../context/ToastContext.jsx';
+
+const orderSteps = ['pending', 'processing', 'shipped', 'delivered'];
+
+function getStepIndex(status) {
+  const idx = orderSteps.indexOf(status);
+  return idx === -1 ? 0 : idx;
+}
 
 function Orders() {
   const { isAuthed } = useAuth();
+  const { addToast } = useToast();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [cancellingId, setCancellingId] = useState('');
 
   useEffect(() => {
     let isMounted = true;
@@ -22,7 +32,7 @@ function Orders() {
         const res = await api.get('/orders/user');
         if (!isMounted) return;
         setOrders(res?.data?.orders || []);
-      } catch (err) {
+      } catch {
         if (!isMounted) return;
         setError('Failed to load orders.');
       } finally {
@@ -35,12 +45,36 @@ function Orders() {
     };
   }, [isAuthed]);
 
+  const canCancel = (status) => status === 'pending' || status === 'processing';
+
+  const cancelOrder = async (orderId) => {
+    setError('');
+    setCancellingId(orderId);
+    try {
+      const res = await api.patch(`/orders/${orderId}/cancel`);
+      const updated = res?.data?.order;
+      if (updated?._id) {
+        setOrders((prev) => prev.map((entry) => (entry._id === updated._id ? updated : entry)));
+      }
+      addToast(res?.data?.message || 'Order cancelled successfully.', 'success');
+    } catch (err) {
+      const message =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        'Failed to cancel order.';
+      setError(message);
+      addToast(message, 'error');
+    } finally {
+      setCancellingId('');
+    }
+  };
+
   if (!isAuthed) {
     return (
-      <section className="space-y-2">
-        <h1 className="text-2xl font-semibold">Orders</h1>
+      <section className="ui-panel space-y-2 p-6">
+        <h1 className="text-3xl font-semibold">Orders</h1>
         <p className="text-slate-600">Please login to view your orders.</p>
-        <Link to="/login" className="text-sm font-medium text-slate-900 underline">
+        <Link to="/login" className="text-sm font-semibold text-teal-700 hover:text-teal-800">
           Go to login
         </Link>
       </section>
@@ -49,43 +83,78 @@ function Orders() {
 
   return (
     <section className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">My Orders</h1>
-        <p className="text-sm text-slate-600">Your recent orders.</p>
+      <div className="ui-panel p-6">
+        <h1 className="text-3xl font-semibold">My Orders</h1>
+        <p className="mt-1 text-sm text-slate-600">Track your recent purchases.</p>
       </div>
 
       {loading ? (
         <OrdersSkeleton />
       ) : error ? (
-        <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
+        <p className="ui-alert">{error}</p>
       ) : orders.length === 0 ? (
-        <p className="text-sm text-slate-600">No orders yet.</p>
+        <p className="ui-panel p-4 text-sm text-slate-600">No orders yet.</p>
       ) : (
         <div className="space-y-4">
           {orders.map((order) => (
-            <div
-              key={order._id}
-              className="rounded-md border border-slate-200 bg-white p-4"
-            >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">
-                      Order #{order._id?.slice(-6)}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {new Date(order.createdAt).toLocaleString()}
-                    </p>
-                    <p className="text-xs text-slate-500 capitalize">
-                      Payment: {order.paymentStatus || 'pending'}
-                    </p>
-                  </div>
-                  <div className="text-sm font-semibold text-slate-900">
-                    ₹{order.totalAmount}
+            <div key={order._id} className="ui-panel p-4 md:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-base font-semibold text-slate-900">
+                    Order #{order._id?.slice(-6)}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {new Date(order.createdAt).toLocaleString()}
+                  </p>
+                  <p className="text-xs font-semibold uppercase text-teal-700">
+                    Payment: {order.paymentStatus || 'pending'}
+                  </p>
+                </div>
+                {canCancel(order.orderStatus) ? (
+                  <button
+                    type="button"
+                    disabled={cancellingId === order._id}
+                    onClick={() => cancelOrder(order._id)}
+                    className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {cancellingId === order._id ? 'Cancelling...' : 'Cancel order'}
+                  </button>
+                ) : order.orderStatus === 'cancelled' ? (
+                  <span className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700">
+                    Order was cancelled
+                  </span>
+                ) : null}
+              </div>
+              {order.orderStatus !== 'cancelled' ? (
+                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    Order timeline
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-4">
+                    {orderSteps.map((step, idx) => {
+                      const activeIndex = getStepIndex(order.orderStatus || 'pending');
+                      const isDone = idx <= activeIndex;
+                      return (
+                        <div key={step} className="flex items-center gap-2">
+                          <span
+                            className={`h-2.5 w-2.5 rounded-full ${
+                              isDone ? 'bg-teal-600' : 'bg-slate-300'
+                            }`}
+                          />
+                          <span
+                            className={`text-xs font-semibold uppercase tracking-wide ${
+                              isDone ? 'text-teal-700' : 'text-slate-500'
+                            }`}
+                          >
+                            {step}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-              <div className="mt-3 space-y-2">
+              ) : null}
+              <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
                 {order.products?.map((item) => {
                   const product = item.productId;
                   const imageUrl = getImageUrl(product?.image);
@@ -108,20 +177,23 @@ function Orders() {
                         )}
                       </div>
                       <div className="flex-1">
-                        <p className="text-sm font-medium text-slate-900">
+                        <p className="text-sm font-semibold text-slate-900">
                           {item.name || product?.name || 'Product'}
                         </p>
                         {item.size ? (
                           <p className="text-xs text-slate-500">Size: {item.size}</p>
                         ) : null}
-                        <p className="text-xs text-slate-500">
-                          Qty: {item.quantity}
-                        </p>
+                        <p className="text-xs text-slate-500">Qty: {item.quantity}</p>
                       </div>
-                      <p className="text-sm text-slate-700">₹{item.price}</p>
+                      <p className="text-sm font-semibold text-slate-800">Rs. {item.price}</p>
                     </div>
                   );
                 })}
+                <div className="mt-3 flex justify-end border-t border-slate-200 pt-3">
+                  <div className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-800">
+                    Total: Rs. {order.totalAmount}
+                  </div>
+                </div>
               </div>
             </div>
           ))}

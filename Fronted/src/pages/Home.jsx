@@ -22,42 +22,43 @@ function Home() {
   const visible = useMemo(() => {
     if (category === 'all') return products;
     return products.filter(
-      (item) =>
-        item.category &&
-        item.category.toLowerCase() === category.toLowerCase()
+      (item) => item.category && item.category.toLowerCase() === category.toLowerCase()
     );
   }, [products, category]);
 
   return (
     <section className="space-y-10">
-      <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-[linear-gradient(180deg,#fde1ff,#e1ffea22_100%)] p-6 lg:p-10">
-        <div className="grid items-center gap-8 lg:grid-cols-[1.1fr_0.9fr]">
+      <div className="ui-panel relative overflow-hidden bg-[linear-gradient(130deg,#ffffff_0%,#ebf7f4_46%,#fff5dc_100%)] p-6 lg:p-10">
+        <div className="pointer-events-none absolute -top-18 -left-10 h-40 w-40 rounded-full bg-teal-200/50 blur-2xl" />
+        <div className="grid items-center gap-8 lg:grid-cols-[1.05fr_0.95fr]">
           <div className="space-y-6">
-            <p className="text-xl font-semibold tracking-wide text-slate-700">
-              New Arrivals Only
+            <p className="inline-flex rounded-full bg-white/70 px-3 py-1 text-xs font-bold tracking-[0.2em] text-teal-700 uppercase">
+              New season edit
             </p>
-            <h1 className="text-4xl font-semibold leading-tight text-slate-900 sm:text-5xl lg:text-6xl">
-              new collection
+            <h1 className="text-4xl leading-tight font-semibold text-slate-900 sm:text-5xl lg:text-6xl">
+              Premium styles
               <br />
-              for everyone
+              for every day
             </h1>
+            <p className="max-w-xl text-base text-slate-600">
+              Discover carefully selected collections for men, women, and kids.
+            </p>
             <button
               type="button"
               onClick={() => {
                 const el = document.getElementById('products');
                 if (el) el.scrollIntoView({ behavior: 'smooth' });
               }}
-              className="inline-flex items-center gap-2 rounded-full bg-rose-500 px-6 py-3 text-xl font-semibold text-white shadow-sm transition hover:bg-rose-600"
+              className="ui-btn-primary rounded-full px-6 py-3 text-base"
             >
-              Latest Collection
-              <span aria-hidden="true">→</span>
+              Shop latest collection
             </button>
           </div>
           <div className="flex justify-center lg:justify-end">
             <img
               src={heroImage}
-              alt="Hero image"
-              className="h-[360px] w-auto sm:h-[420px] lg:h-[520px]"
+              alt="Hero model"
+              className="h-[300px] w-auto drop-shadow-2xl sm:h-[380px] lg:h-[500px]"
             />
           </div>
         </div>
@@ -65,17 +66,15 @@ function Home() {
 
       <div id="products" className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-semibold">All Products</h2>
-          <p className="text-sm text-slate-600">
-            Browse the full catalog from the backend.
-          </p>
+          <h2 className="text-3xl font-semibold text-slate-900">Explore Products</h2>
+          <p className="ui-muted text-sm">Browse the latest catalog synced from your backend.</p>
         </div>
-        <label className="text-sm text-slate-600">
+        <label className="text-sm font-semibold text-slate-700">
           Category
           <select
             value={category}
             onChange={(event) => setCategory(event.target.value)}
-            className="ml-2 rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900"
+            className="ui-select ml-2 min-w-40"
           >
             {categories.map((item) => (
               <option key={item} value={item}>
@@ -89,11 +88,9 @@ function Home() {
       {loading && !loaded ? (
         <ProductGridSkeleton />
       ) : error ? (
-        <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
+        <p className="ui-alert">{error}</p>
       ) : visible.length === 0 ? (
-        <p className="text-sm text-slate-600">No products found.</p>
+        <p className="ui-panel p-4 text-sm text-slate-600">No products found.</p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {visible.map((product) => (

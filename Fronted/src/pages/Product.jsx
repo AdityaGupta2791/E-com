@@ -51,18 +51,14 @@ function Product() {
   }
 
   if (error) {
-    return (
-      <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-        {error}
-      </p>
-    );
+    return <p className="ui-alert">{error}</p>;
   }
 
   if (!product) {
     return (
-      <section className="space-y-2">
+      <section className="ui-panel space-y-3 p-6">
         <h1 className="text-2xl font-semibold">Product not found</h1>
-        <Link to="/" className="text-sm font-medium text-slate-900 underline">
+        <Link to="/" className="text-sm font-semibold text-teal-700 hover:text-teal-800">
           Go back to products
         </Link>
       </section>
@@ -79,7 +75,7 @@ function Product() {
           {[0, 1, 2, 3].map((idx) => (
             <div
               key={idx}
-              className="h-20 w-16 overflow-hidden rounded-md border border-slate-200 bg-slate-100"
+              className="h-20 w-16 overflow-hidden rounded-xl border border-slate-200 bg-slate-100"
             >
               {imageUrl ? (
                 <img
@@ -91,8 +87,8 @@ function Product() {
             </div>
           ))}
         </div>
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-          <div className="aspect-[4/5] w-[460px] max-w-none bg-slate-100">
+        <div className="ui-panel overflow-hidden p-3">
+          <div className="aspect-[4/5] w-[460px] max-w-full rounded-xl bg-slate-100">
             {imageUrl ? (
               <img
                 src={imageUrl}
@@ -107,23 +103,25 @@ function Product() {
           </div>
         </div>
       </div>
-      <div className="space-y-4">
+      <div className="ui-panel space-y-5 bg-white/95 p-6">
         <div>
-          <h1 className="text-2xl font-semibold">{product.name}</h1>
-          <p className="text-sm text-slate-600 capitalize">{product.category}</p>
-          <p className="text-sm text-slate-600">
-            Stock: {product.stock > 0 ? product.stock : 'Out of stock'}
+          <p className="inline-flex rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold uppercase text-teal-700">
+            {product.category}
+          </p>
+          <h1 className="mt-2 text-3xl font-semibold text-slate-900">{product.name}</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Stock: {product.stock > 0 ? `${product.stock} available` : 'Out of stock'}
           </p>
         </div>
         <div className="flex items-baseline gap-3">
-          <span className="text-2xl font-semibold text-slate-900">
-            ₹{product.new_price}
+          <span className="text-3xl font-extrabold text-slate-900">
+            Rs. {product.new_price}
           </span>
-          <span className="text-sm text-slate-400 line-through">
-            ₹{product.old_price}
+          <span className="text-sm font-medium text-slate-400 line-through">
+            Rs. {product.old_price}
           </span>
         </div>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm leading-6 text-slate-600">
           {product.description || 'No description available.'}
         </p>
         <div className="space-y-2">
@@ -137,10 +135,10 @@ function Product() {
                   key={size}
                   type="button"
                   onClick={() => setSelectedSize(size)}
-                  className={`h-10 w-12 rounded-md border text-sm font-semibold ${
+                  className={`h-10 min-w-12 rounded-xl border px-3 text-sm font-bold ${
                     selectedSize === size
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-300 bg-white text-slate-900 hover:border-slate-900'
+                      ? 'border-teal-700 bg-teal-700 text-white'
+                      : 'border-slate-300 bg-white text-slate-900 hover:border-teal-700 hover:text-teal-700'
                   }`}
                 >
                   {size}
@@ -151,7 +149,7 @@ function Product() {
         </div>
         <button
           type="button"
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+          className="ui-btn-primary rounded-xl px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
           disabled={cartLoading || product.stock <= 0 || sizes.length === 0}
           onClick={() => {
             if (!selectedSize) {
@@ -163,9 +161,7 @@ function Product() {
         >
           {product.stock <= 0 ? 'Out of stock' : 'Add to cart'}
         </button>
-        {cartError ? (
-          <p className="text-sm text-red-600">{cartError}</p>
-        ) : null}
+        {cartError ? <p className="text-sm font-medium text-red-600">{cartError}</p> : null}
       </div>
     </section>
   );

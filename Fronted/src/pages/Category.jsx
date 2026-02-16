@@ -30,21 +30,19 @@ function Category() {
 
   return (
     <section className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold capitalize">{category} Category</h1>
-        <p className="text-sm text-slate-600">
-          Products filtered by the selected category.
+      <div className="ui-panel bg-white/85 p-6">
+        <h1 className="text-3xl font-semibold capitalize text-slate-900">{category} Collection</h1>
+        <p className="mt-1 text-sm text-slate-600">
+          Products filtered by your selected category.
         </p>
       </div>
 
       {loading && !loaded ? (
         <ProductGridSkeleton />
       ) : error ? (
-        <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
+        <p className="ui-alert">{error}</p>
       ) : visible.length === 0 ? (
-        <p className="text-sm text-slate-600">No products found.</p>
+        <p className="ui-panel p-4 text-sm text-slate-600">No products found.</p>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {visible.map((product) => (
