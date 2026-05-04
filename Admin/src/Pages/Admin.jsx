@@ -2,6 +2,7 @@ import AddProduct from '../Components/AddProduct'
 import EditProduct from "../Components/EditProduct"
 import Products from "../Components/Products"
 import Orders from "../Components/Orders"
+import OrderDetail from "../Components/OrderDetail"
 import Sidebar from '../Components/Sidebar'
 import Dashboard from "../Components/Dashboard"
 import { Routes, Route } from 'react-router-dom'
@@ -17,6 +18,7 @@ const Admin = () => {
           <Route path='listproduct' element={<Products />}/>
           <Route path="/editproduct/:id" element={<EditProduct />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/orders/:id" element={<OrderDetail />} />
         </Routes>
       </div>
     </div>
