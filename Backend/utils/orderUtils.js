@@ -29,8 +29,29 @@ function validateProductForOrder(product, size, quantity) {
   return null;
 }
 
+async function decrementStockForOrder(Product, items) {
+  await Promise.all(
+    (items || []).map((item) =>
+      Product.findByIdAndUpdate(item.productId, {
+        $inc: { stock: -Number(item.quantity || 1) }
+      })
+    )
+  );
+}
+
+async function ensureStockAvailable(Product, items) {
+  for (const item of items || []) {
+    const product = await Product.findById(item.productId);
+    const error = validateProductForOrder(product, item.size || '', item.quantity);
+    if (error) return error;
+  }
+  return null;
+}
+
 module.exports = {
   computeOrderTotal,
   validateRequestedItem,
   validateProductForOrder,
+  decrementStockForOrder,
+  ensureStockAvailable,
 };

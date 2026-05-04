@@ -3,7 +3,8 @@ const express = require('express');
 const path = require('path');
 const cors = require('cors');
 const connectDB = require('./config/db');
-const mainRouter = require('./routes/index.js');  
+const mainRouter = require('./routes/index.js');
+const { razorpayWebhook } = require('./controllers/paymentController');
 
 // Validate env
 const requiredEnv = [
@@ -13,7 +14,10 @@ const requiredEnv = [
   'JWT_EXPIRES',
   'CLOUDINARY_CLOUD_NAME',
   'CLOUDINARY_API_KEY',
-  'CLOUDINARY_API_SECRET'
+  'CLOUDINARY_API_SECRET',
+  'RAZORPAY_KEY_ID',
+  'RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET'
 ];
 const missing = requiredEnv.filter((k) => !process.env[k]);
 if (missing.length) {
@@ -28,8 +32,6 @@ if (Number.isNaN(port) || port <= 0) {
   console.error('Invalid PORT environment variable. It must be a positive integer');
   process.exit(1);
 }
-
-app.use(express.json());
 
 const allowedOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
@@ -48,9 +50,18 @@ app.use(
   })
 );
 
+// Webhook must receive the raw body for HMAC verification — mount before express.json().
+app.post(
+  '/api/v1/payments/razorpay/webhook',
+  express.raw({ type: 'application/json' }),
+  razorpayWebhook
+);
+
+app.use(express.json());
+
 connectDB();
 
-// Mount ALL API routes 
+// Mount ALL API routes
 app.use('/api/v1', mainRouter);
 
 // Start server

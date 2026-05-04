@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useProducts } from '../context/ProductContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { loadRazorpayScript, openRazorpayCheckout } from '../utils/razorpay.js';
 
 const initialForm = {
   fullName: '',
@@ -48,7 +49,7 @@ function validateAddress(form) {
 }
 
 function Checkout() {
-  const { isAuthed } = useAuth();
+  const { isAuthed, user } = useAuth();
   const { items, clear, fetchCart } = useCart();
   const { products, loaded, fetchProducts } = useProducts();
   const { addToast } = useToast();
@@ -118,6 +119,67 @@ function Checkout() {
     setTouched((prev) => ({ ...prev, [event.target.name]: true }));
   };
 
+  const buildAddress = () => ({
+    fullName: form.fullName.trim(),
+    phone: form.phone.trim(),
+    addressLine1: form.addressLine1.trim(),
+    addressLine2: form.addressLine2.trim(),
+    city: form.city.trim(),
+    state: form.state.trim(),
+    postalCode: form.postalCode.trim(),
+    country: form.country.trim(),
+  });
+
+  const finalizeOrder = (message) => {
+    clear();
+    fetchCart();
+    addToast(message, 'success');
+    navigate('/orders');
+  };
+
+  const payWithRazorpay = async (internalOrderId) => {
+    const scriptOk = await loadRazorpayScript();
+    if (!scriptOk) {
+      throw new Error('Failed to load payment gateway. Check your connection and try again.');
+    }
+
+    const initRes = await api.post('/payments/razorpay/order', { orderId: internalOrderId });
+    const { key_id, amount, currency, razorpayOrderId } = initRes.data || {};
+
+    return new Promise((resolve, reject) => {
+      openRazorpayCheckout({
+        keyId: key_id,
+        amount,
+        currency,
+        razorpayOrderId,
+        name: 'E-com Store',
+        description: `Order #${internalOrderId}`,
+        prefill: {
+          name: form.fullName.trim() || user?.name || '',
+          email: user?.email || '',
+          contact: form.phone.trim(),
+        },
+        onSuccess: async (response) => {
+          try {
+            await api.post('/payments/razorpay/verify', {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        },
+        onDismiss: () => reject(new Error('Payment cancelled. You can retry from your orders page.')),
+        onFailure: (resp) => {
+          const desc = resp?.error?.description || 'Payment failed.';
+          reject(new Error(desc));
+        },
+      });
+    });
+  };
+
   const onSubmit = async (event) => {
     event.preventDefault();
     setSubmitted(true);
@@ -134,28 +196,26 @@ function Checkout() {
 
     setLoading(true);
     try {
-      await api.post('/orders', {
-        address: {
-          fullName: form.fullName.trim(),
-          phone: form.phone.trim(),
-          addressLine1: form.addressLine1.trim(),
-          addressLine2: form.addressLine2.trim(),
-          city: form.city.trim(),
-          state: form.state.trim(),
-          postalCode: form.postalCode.trim(),
-          country: form.country.trim(),
-        },
-        totalAmount: total,
-        paymentStatus: 'pending',
+      const orderRes = await api.post('/orders', {
+        address: buildAddress(),
+        paymentMethod: form.paymentMethod,
       });
-      clear();
-      await fetchCart();
-      addToast('Order placed successfully.', 'success');
-      navigate('/orders');
+      const createdOrder = orderRes?.data?.order;
+
+      if (form.paymentMethod === 'razorpay') {
+        if (!createdOrder?._id) {
+          throw new Error('Order could not be created.');
+        }
+        await payWithRazorpay(createdOrder._id);
+        finalizeOrder('Payment successful. Order placed.');
+      } else {
+        finalizeOrder('Order placed successfully.');
+      }
     } catch (err) {
       const message =
         err?.response?.data?.message ||
         err?.response?.data?.error ||
+        err?.message ||
         'Failed to place order.';
       setError(message);
       addToast(message, 'error');
@@ -318,6 +378,24 @@ function Checkout() {
                 <span className="block text-sm font-semibold text-slate-900">Cash on Delivery</span>
                 <span className="block text-xs text-slate-600">
                   Pay in cash when your order is delivered.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3">
+              <input
+                type="radio"
+                name="paymentMethod"
+                value="razorpay"
+                checked={form.paymentMethod === 'razorpay'}
+                onChange={handleChange}
+                className="mt-1"
+              />
+              <span>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Razorpay (Card / UPI / Netbanking)
+                </span>
+                <span className="block text-xs text-slate-600">
+                  Secure online payment. You will be redirected to Razorpay Checkout.
                 </span>
               </span>
             </label>

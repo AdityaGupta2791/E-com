@@ -5,13 +5,21 @@ const {
   computeOrderTotal,
   validateRequestedItem,
   validateProductForOrder,
+  decrementStockForOrder,
 } = require('../utils/orderUtils');
 
 // Place an order
 const placeOrder = async (req, res) => {
   try {
     const userId = req.user._id;
-    const { products, address, paymentStatus = 'pending' } = req.body;
+    const { products, address, paymentMethod = 'cod' } = req.body;
+
+    if (!['cod', 'razorpay'].includes(paymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid payment method'
+      });
+    }
 
     let requestedItems = products;
     if (!requestedItems || !Array.isArray(requestedItems) || requestedItems.length === 0) {
@@ -57,30 +65,27 @@ const placeOrder = async (req, res) => {
 
     const finalAmount = computeOrderTotal(items);
 
+    // For COD: order is final on creation — paid on delivery.
+    // For Razorpay: stock and cart commit only after payment verification.
     const order = new Order({
       user: userId,
       products: items,
       totalAmount: finalAmount,
       address,
-      paymentStatus
+      paymentMethod,
+      paymentStatus: 'pending'
     });
 
     await order.save();
 
-    // clear user's cart if it existed
-    try {
-      await Cart.findOneAndDelete({ user: userId });
-    } catch (e) {
-      // ignore cart clearing errors
+    if (paymentMethod === 'cod') {
+      try {
+        await Cart.findOneAndDelete({ user: userId });
+      } catch (e) {
+        // ignore cart clearing errors
+      }
+      await decrementStockForOrder(Product, items);
     }
-
-    await Promise.all(
-      items.map((item) =>
-        Product.findByIdAndUpdate(item.productId, {
-          $inc: { stock: -Number(item.quantity || 1) }
-        })
-      )
-    );
 
     return res.status(201).json({
       success: true,
@@ -110,6 +115,23 @@ const getUserOrders = async (req, res) => {
       success: false,
       error: 'Server error'
     });
+  }
+};
+
+// Get one order by id (admin only)
+const getOrderById = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const order = await Order.findById(orderId)
+      .populate('user', '-password')
+      .populate('products.productId');
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    return res.status(200).json({ success: true, order });
+  } catch (err) {
+    console.error('getOrderById error:', err.message);
+    return res.status(500).json({ success: false, error: 'Server error' });
   }
 };
 
@@ -160,13 +182,21 @@ const cancelUserOrder = async (req, res) => {
       });
     }
 
-    await Promise.all(
-      (order.products || []).map((item) =>
-        Product.findByIdAndUpdate(item.productId, {
-          $inc: { stock: Number(item.quantity || 1) }
-        })
-      )
-    );
+    // Restore stock only when it was actually deducted:
+    //  - COD orders deduct on placement
+    //  - Razorpay orders deduct on payment verification (paymentStatus === 'paid')
+    const stockWasDeducted =
+      order.paymentMethod === 'cod' || order.paymentStatus === 'paid';
+
+    if (stockWasDeducted) {
+      await Promise.all(
+        (order.products || []).map((item) =>
+          Product.findByIdAndUpdate(item.productId, {
+            $inc: { stock: Number(item.quantity || 1) }
+          })
+        )
+      );
+    }
 
     order.orderStatus = 'cancelled';
     await order.save();
@@ -190,5 +220,6 @@ module.exports = {
   placeOrder,
   getUserOrders,
   getAllOrders,
+  getOrderById,
   cancelUserOrder
 };
