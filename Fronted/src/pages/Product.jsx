@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { FaWhatsapp } from 'react-icons/fa';
 import { getImageUrl } from '../utils/images.js';
 import api from '../api.js';
 import { useCart } from '../context/CartContext.jsx';
 import { ProductDetailSkeleton } from '../components/Skeletons.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { buildWhatsAppUrl, useWhatsApp } from '../utils/whatsapp.js';
 
 function Product() {
   const { id } = useParams();
   const { addItem, loading: cartLoading, error: cartError } = useCart();
   const { addToast } = useToast();
+  const { config: whatsapp } = useWhatsApp();
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -67,6 +70,13 @@ function Product() {
 
   const imageUrl = getImageUrl(product.image);
   const sizes = Array.isArray(product.sizes) ? product.sizes : [];
+  const productUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const productInquiry = `Hi! I have a question about "${product.name}" (Rs. ${product.new_price})${
+    selectedSize ? `, Size: ${selectedSize}` : ''
+  }${productUrl ? ` - ${productUrl}` : ''}`;
+  const whatsappUrl = whatsapp?.enabled
+    ? buildWhatsAppUrl(whatsapp.phoneNumber, productInquiry)
+    : '';
 
   return (
     <section className="grid gap-8 lg:grid-cols-[auto_1fr]">
@@ -147,20 +157,33 @@ function Product() {
             </div>
           )}
         </div>
-        <button
-          type="button"
-          className="ui-btn-primary rounded-xl px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-          disabled={cartLoading || product.stock <= 0 || sizes.length === 0}
-          onClick={() => {
-            if (!selectedSize) {
-              addToast('Please select product size.', 'error');
-              return;
-            }
-            addItem(product._id, 1, selectedSize);
-          }}
-        >
-          {product.stock <= 0 ? 'Out of stock' : 'Add to cart'}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className="ui-btn-primary rounded-xl px-5 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={cartLoading || product.stock <= 0 || sizes.length === 0}
+            onClick={() => {
+              if (!selectedSize) {
+                addToast('Please select product size.', 'error');
+                return;
+              }
+              addItem(product._id, 1, selectedSize);
+            }}
+          >
+            {product.stock <= 0 ? 'Out of stock' : 'Add to cart'}
+          </button>
+          {whatsappUrl ? (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-600 bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100"
+            >
+              <FaWhatsapp className="h-4 w-4" />
+              Ask on WhatsApp
+            </a>
+          ) : null}
+        </div>
         {cartError ? <p className="text-sm font-medium text-red-600">{cartError}</p> : null}
       </div>
     </section>

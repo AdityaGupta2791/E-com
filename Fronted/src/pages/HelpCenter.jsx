@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { FaWhatsapp } from 'react-icons/fa';
+import { buildWhatsAppUrl, useWhatsApp } from '../utils/whatsapp.js';
 
 const faqs = [
   {
@@ -20,6 +22,11 @@ const faqs = [
 ];
 
 function HelpCenter() {
+  const { config: whatsapp } = useWhatsApp();
+  const whatsappUrl = whatsapp?.enabled
+    ? buildWhatsAppUrl(whatsapp.phoneNumber, whatsapp.defaultMessage)
+    : '';
+
   return (
     <section className="space-y-5">
       <div className="ui-panel bg-[linear-gradient(150deg,#ffffff_0%,#fff6df_100%)] p-6">
@@ -45,9 +52,22 @@ function HelpCenter() {
           <p className="mt-1 text-slate-600">
             Email us at hello@shopper.com or check your recent order details.
           </p>
-          <Link to="/orders" className="ui-btn-primary mt-3 inline-flex rounded-xl px-4 py-2 text-sm">
-            Go to Orders
-          </Link>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Link to="/orders" className="ui-btn-primary inline-flex rounded-xl px-4 py-2 text-sm">
+              Go to Orders
+            </Link>
+            {whatsappUrl ? (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
+              >
+                <FaWhatsapp className="h-4 w-4" />
+                {whatsapp.buttonLabel || 'Chat on WhatsApp'}
+              </a>
+            ) : null}
+          </div>
         </div>
       </div>
     </section>

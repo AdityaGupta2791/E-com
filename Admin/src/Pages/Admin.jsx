@@ -4,6 +4,7 @@ import Products from "../Components/Products"
 import Orders from "../Components/Orders"
 import OrderDetail from "../Components/OrderDetail"
 import DeliverySettings from "../Components/DeliverySettings"
+import WhatsAppSettings from "../Components/WhatsAppSettings"
 import Sidebar from '../Components/Sidebar'
 import Dashboard from "../Components/Dashboard"
 import { Routes, Route } from 'react-router-dom'
@@ -21,6 +22,7 @@ const Admin = () => {
           <Route path="/orders" element={<Orders />} />
           <Route path="/orders/:id" element={<OrderDetail />} />
           <Route path="/delivery" element={<DeliverySettings />} />
+          <Route path="/whatsapp" element={<WhatsAppSettings />} />
         </Routes>
       </div>
     </div>

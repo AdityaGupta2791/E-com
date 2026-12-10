@@ -1,11 +1,17 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FaWhatsapp } from 'react-icons/fa';
 import { FiFacebook, FiInstagram, FiMail, FiMapPin, FiPhone, FiTwitter } from 'react-icons/fi';
 import logo from '../assets/logo.png';
+import { buildWhatsAppUrl, useWhatsApp } from '../utils/whatsapp.js';
 
 function Footer() {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState(null);
+  const { config: whatsapp } = useWhatsApp();
+  const whatsappUrl = whatsapp?.enabled
+    ? buildWhatsAppUrl(whatsapp.phoneNumber, whatsapp.defaultMessage)
+    : '';
   const year = new Date().getFullYear();
 
   function handleSubscribe(e) {
@@ -109,6 +115,19 @@ function Footer() {
                   Help Center
                 </Link>
               </li>
+              {whatsappUrl ? (
+                <li>
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 font-medium text-emerald-700 hover:text-emerald-800"
+                  >
+                    <FaWhatsapp />
+                    {whatsapp.buttonLabel || 'Chat on WhatsApp'}
+                  </a>
+                </li>
+              ) : null}
             </ul>
           </div>
 
