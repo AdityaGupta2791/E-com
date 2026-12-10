@@ -51,6 +51,8 @@ Section.propTypes = {
   action: PropTypes.node,
 }
 
+const orderStatusOptions = ["pending", "processing", "shipped", "delivered", "cancelled"]
+
 const OrderDetail = () => {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -60,6 +62,8 @@ const OrderDetail = () => {
   const [payments, setPayments] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+  const [statusDraft, setStatusDraft] = useState("pending")
+  const [statusSaving, setStatusSaving] = useState(false)
   const [refundOpen, setRefundOpen] = useState(false)
   const [refundLoading, setRefundLoading] = useState(false)
 
@@ -71,7 +75,9 @@ const OrderDetail = () => {
         api.get(`/orders/${id}`),
         api.get(`/payments/order/${id}`),
       ])
-      setOrder(orderRes?.data?.order || null)
+      const loadedOrder = orderRes?.data?.order || null
+      setOrder(loadedOrder)
+      setStatusDraft(loadedOrder?.orderStatus || "pending")
       setPayments(paymentsRes?.data?.payments || [])
     } catch (err) {
       setError(err?.response?.data?.message || "Failed to load order")
@@ -83,6 +89,23 @@ const OrderDetail = () => {
   useEffect(() => {
     load()
   }, [load])
+
+  const updateOrderStatus = async () => {
+    if (!order || statusDraft === order.orderStatus) return
+    setStatusSaving(true)
+    try {
+      const res = await api.patch(`/orders/${id}/status`, { orderStatus: statusDraft })
+      if (res?.data?.order) {
+        setOrder(res.data.order)
+        setStatusDraft(res.data.order.orderStatus)
+      }
+      showToast("Order status updated")
+    } catch (err) {
+      showToast(err?.response?.data?.message || "Failed to update order status")
+    } finally {
+      setStatusSaving(false)
+    }
+  }
 
   const paidPayment = payments.find((p) => p.status === "paid")
   const isRefundable =
@@ -145,6 +168,32 @@ const OrderDetail = () => {
         <div className="flex items-center gap-2 flex-wrap">
           <Badge value={order.paymentStatus} palette={paymentStatusStyles} />
           <Badge value={order.orderStatus} palette={orderStatusStyles} />
+          <div className="flex items-center gap-2 ml-2">
+            <select
+              value={statusDraft}
+              onChange={(e) => setStatusDraft(e.target.value)}
+              disabled={statusSaving || order.orderStatus === "cancelled"}
+              className="rounded border border-gray-300 bg-white px-2.5 py-1 text-xs capitalize focus:border-red-400 focus:outline-none disabled:opacity-50"
+            >
+              {orderStatusOptions.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={updateOrderStatus}
+              disabled={
+                statusSaving ||
+                order.orderStatus === "cancelled" ||
+                statusDraft === order.orderStatus
+              }
+              className="rounded bg-red-500 px-3 py-1 text-xs font-medium text-white hover:bg-red-600 disabled:opacity-50"
+            >
+              {statusSaving ? "Updating..." : "Update Status"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -197,9 +246,23 @@ const OrderDetail = () => {
             </div>
           ))}
         </div>
-        <div className="flex justify-between border-t mt-3 pt-3 text-sm">
-          <span className="font-semibold">Total</span>
-          <span className="font-semibold text-green-600">₹{order.totalAmount}</span>
+        <div className="border-t mt-3 pt-3 space-y-1 text-sm">
+          {order.subtotalAmount != null && (
+            <div className="flex justify-between text-gray-600">
+              <span>Subtotal</span>
+              <span>₹{order.subtotalAmount}</span>
+            </div>
+          )}
+          {order.shippingFee != null && (
+            <div className="flex justify-between text-gray-600">
+              <span>Shipping</span>
+              <span>{order.shippingFee === 0 ? "Free" : `₹${order.shippingFee}`}</span>
+            </div>
+          )}
+          <div className="flex justify-between pt-1">
+            <span className="font-semibold">Total</span>
+            <span className="font-semibold text-green-600">₹{order.totalAmount}</span>
+          </div>
         </div>
       </Section>
 

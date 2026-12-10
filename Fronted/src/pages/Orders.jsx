@@ -189,7 +189,12 @@ function Orders() {
                     </div>
                   );
                 })}
-                <div className="mt-3 flex justify-end border-t border-slate-200 pt-3">
+                <div className="mt-3 flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-3">
+                  {order.shippingFee != null ? (
+                    <span className="text-xs text-slate-500">
+                      Shipping: {order.shippingFee === 0 ? 'Free' : `Rs. ${order.shippingFee}`}
+                    </span>
+                  ) : null}
                   <div className="rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-800">
                     Total: Rs. {order.totalAmount}
                   </div>

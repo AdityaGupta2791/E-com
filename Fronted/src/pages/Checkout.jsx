@@ -7,6 +7,15 @@ import { useProducts } from '../context/ProductContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { loadRazorpayScript, openRazorpayCheckout } from '../utils/razorpay.js';
 
+const defaultDeliveryConfig = {
+  shippingFee: 49,
+  freeShippingEnabled: true,
+  freeShippingThreshold: 499,
+  estimatedDeliveryDays: '3-5 business days',
+  codEnabled: true,
+  deliveryNotes: '',
+};
+
 const initialForm = {
   fullName: '',
   phone: '',
@@ -60,10 +69,33 @@ function Checkout() {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [deliveryConfig, setDeliveryConfig] = useState(defaultDeliveryConfig);
 
   useEffect(() => {
     if (!loaded) fetchProducts();
   }, [loaded, fetchProducts]);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/delivery')
+      .then((res) => {
+        if (!active || !res?.data?.config) return;
+        const cfg = { ...defaultDeliveryConfig, ...res.data.config };
+        setDeliveryConfig(cfg);
+        if (cfg.codEnabled === false) {
+          setForm((prev) =>
+            prev.paymentMethod === 'cod' ? { ...prev, paymentMethod: 'razorpay' } : prev
+          );
+        }
+      })
+      .catch(() => {
+        // fallback to defaults if delivery config request fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const resolveProduct = (item) =>
     item.product ||
@@ -78,7 +110,16 @@ function Checkout() {
       }, 0),
     [items, products]
   );
-  const shipping = subtotal === 0 || subtotal >= 499 ? 0 : 49;
+  const shipping = useMemo(() => {
+    if (subtotal <= 0) return 0;
+    if (
+      deliveryConfig.freeShippingEnabled &&
+      subtotal >= Number(deliveryConfig.freeShippingThreshold || 0)
+    ) {
+      return 0;
+    }
+    return Math.max(0, Number(deliveryConfig.shippingFee || 0));
+  }, [subtotal, deliveryConfig]);
   const total = subtotal + shipping;
 
   const errors = useMemo(() => validateAddress(form), [form]);
@@ -365,19 +406,30 @@ function Checkout() {
 
           <div className="space-y-2">
             <p className="text-sm font-semibold text-slate-700">Payment Method</p>
-            <label className="flex items-start gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3">
+            <label
+              className={`flex items-start gap-3 rounded-xl border p-3 ${
+                deliveryConfig.codEnabled
+                  ? 'border-teal-200 bg-teal-50/60'
+                  : 'cursor-not-allowed border-slate-200 bg-slate-100 opacity-60'
+              }`}
+            >
               <input
                 type="radio"
                 name="paymentMethod"
                 value="cod"
                 checked={form.paymentMethod === 'cod'}
                 onChange={handleChange}
+                disabled={!deliveryConfig.codEnabled}
                 className="mt-1"
               />
               <span>
-                <span className="block text-sm font-semibold text-slate-900">Cash on Delivery</span>
+                <span className="block text-sm font-semibold text-slate-900">
+                  Cash on Delivery {!deliveryConfig.codEnabled ? '(Unavailable)' : ''}
+                </span>
                 <span className="block text-xs text-slate-600">
-                  Pay in cash when your order is delivered.
+                  {deliveryConfig.codEnabled
+                    ? 'Pay in cash when your order is delivered.'
+                    : 'Cash on Delivery is currently disabled by the store.'}
                 </span>
               </span>
             </label>
@@ -446,9 +498,25 @@ function Checkout() {
               <span>Shipping</span>
               <span>{shipping === 0 ? 'Free' : `Rs. ${shipping}`}</span>
             </div>
+            {deliveryConfig.freeShippingEnabled &&
+            subtotal > 0 &&
+            subtotal < Number(deliveryConfig.freeShippingThreshold || 0) ? (
+              <p className="text-xs text-teal-700">
+                Add Rs. {Number(deliveryConfig.freeShippingThreshold) - subtotal} more for free
+                delivery.
+              </p>
+            ) : null}
             <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-base font-semibold text-slate-900">
               <span>Total</span>
               <span>Rs. {total}</span>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+              <p className="font-semibold text-slate-800">
+                Estimated delivery: {deliveryConfig.estimatedDeliveryDays}
+              </p>
+              {deliveryConfig.deliveryNotes ? (
+                <p className="mt-1">{deliveryConfig.deliveryNotes}</p>
+              ) : null}
             </div>
           </div>
         </aside>

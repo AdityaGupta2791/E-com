@@ -1,4 +1,4 @@
-import { FaHome, FaCartPlus, FaClipboardCheck, FaClipboardList } from "react-icons/fa"
+import { FaHome, FaCartPlus, FaClipboardCheck, FaClipboardList, FaTruck } from "react-icons/fa"
 import SidebarItem from "./SidebarItem"
 
 const Sidebar = () => {
@@ -17,6 +17,7 @@ const Sidebar = () => {
       <SidebarItem to="addproduct" icon={FaCartPlus} label="Add Product" />
       <SidebarItem to="listproduct" icon={FaClipboardList} label="Products" />
       <SidebarItem to="orders" icon={FaClipboardCheck} label="Orders" />
+      <SidebarItem to="delivery" icon={FaTruck} label="Delivery" />
     </aside>
   )
 }

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  computeShippingFee,
   computeOrderTotal,
   validateRequestedItem,
   validateProductForOrder,
@@ -12,6 +13,22 @@ test('computeOrderTotal sums item prices and quantities', () => {
     { price: 300, quantity: 1 },
   ]);
   assert.equal(total, 1300);
+});
+
+test('computeOrderTotal adds shippingFee when provided', () => {
+  const total = computeOrderTotal([{ price: 200, quantity: 1 }], 49);
+  assert.equal(total, 249);
+});
+
+test('computeShippingFee applies threshold and toggle correctly', () => {
+  const cfg = { shippingFee: 49, freeShippingEnabled: true, freeShippingThreshold: 499 };
+  assert.equal(computeShippingFee(0, cfg), 0);
+  assert.equal(computeShippingFee(300, cfg), 49);
+  assert.equal(computeShippingFee(499, cfg), 0);
+  assert.equal(
+    computeShippingFee(800, { shippingFee: 60, freeShippingEnabled: false, freeShippingThreshold: 499 }),
+    60
+  );
 });
 
 test('validateRequestedItem rejects missing productId/quantity', () => {

@@ -2,11 +2,16 @@ const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
 const Product = require('../models/productModel');
 const {
+  computeShippingFee,
   computeOrderTotal,
   validateRequestedItem,
   validateProductForOrder,
   decrementStockForOrder,
+  restoreStockForOrder,
 } = require('../utils/orderUtils');
+const { getOrCreateDeliveryConfig } = require('./deliveryController');
+
+const ALLOWED_ORDER_STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
 
 // Place an order
 const placeOrder = async (req, res) => {
@@ -18,6 +23,14 @@ const placeOrder = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Invalid payment method'
+      });
+    }
+
+    const deliveryConfig = await getOrCreateDeliveryConfig();
+    if (paymentMethod === 'cod' && deliveryConfig && deliveryConfig.codEnabled === false) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cash on Delivery is currently unavailable'
       });
     }
 
@@ -63,13 +76,17 @@ const placeOrder = async (req, res) => {
       });
     }
 
-    const finalAmount = computeOrderTotal(items);
+    const subtotalAmount = computeOrderTotal(items);
+    const shippingFee = computeShippingFee(subtotalAmount, deliveryConfig);
+    const finalAmount = computeOrderTotal(items, shippingFee);
 
     // For COD: order is final on creation — paid on delivery.
     // For Razorpay: stock and cart commit only after payment verification.
     const order = new Order({
       user: userId,
       products: items,
+      subtotalAmount,
+      shippingFee,
       totalAmount: finalAmount,
       address,
       paymentMethod,
@@ -189,13 +206,7 @@ const cancelUserOrder = async (req, res) => {
       order.paymentMethod === 'cod' || order.paymentStatus === 'paid';
 
     if (stockWasDeducted) {
-      await Promise.all(
-        (order.products || []).map((item) =>
-          Product.findByIdAndUpdate(item.productId, {
-            $inc: { stock: Number(item.quantity || 1) }
-          })
-        )
-      );
+      await restoreStockForOrder(Product, order.products);
     }
 
     order.orderStatus = 'cancelled';
@@ -216,10 +227,84 @@ const cancelUserOrder = async (req, res) => {
   }
 };
 
+// Update order status (admin only)
+const updateOrderStatus = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { orderStatus } = req.body || {};
+
+    if (!ALLOWED_ORDER_STATUSES.includes(orderStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid order status'
+      });
+    }
+
+    const order = await Order.findById(orderId);
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    if (order.orderStatus === orderStatus) {
+      await order.populate('user', '-password');
+      await order.populate('products.productId');
+      return res.status(200).json({
+        success: true,
+        message: 'Order status updated',
+        order
+      });
+    }
+
+    if (order.orderStatus === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cancelled orders cannot change status'
+      });
+    }
+
+    if (orderStatus === 'cancelled') {
+      const stockWasDeducted =
+        order.paymentMethod === 'cod' || order.paymentStatus === 'paid';
+      if (stockWasDeducted) {
+        await restoreStockForOrder(Product, order.products);
+      }
+    }
+
+    if (
+      orderStatus === 'delivered' &&
+      order.paymentMethod === 'cod' &&
+      order.paymentStatus === 'pending'
+    ) {
+      order.paymentStatus = 'paid';
+    }
+
+    order.orderStatus = orderStatus;
+    await order.save();
+    await order.populate('user', '-password');
+    await order.populate('products.productId');
+
+    return res.status(200).json({
+      success: true,
+      message: 'Order status updated',
+      order
+    });
+  } catch (err) {
+    console.error('updateOrderStatus error:', err.message);
+    return res.status(500).json({
+      success: false,
+      error: 'Server error'
+    });
+  }
+};
+
 module.exports = {
   placeOrder,
   getUserOrders,
   getAllOrders,
   getOrderById,
-  cancelUserOrder
+  cancelUserOrder,
+  updateOrderStatus
 };

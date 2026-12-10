@@ -1,8 +1,24 @@
-function computeOrderTotal(items) {
-  return (items || []).reduce(
+function computeShippingFee(subtotal, config = {}) {
+  const numericSubtotal = Number(subtotal || 0);
+  if (!Number.isFinite(numericSubtotal) || numericSubtotal <= 0) {
+    return 0;
+  }
+  const shippingFee = Math.max(0, Number(config?.shippingFee ?? 49));
+  const freeShippingEnabled = config?.freeShippingEnabled ?? true;
+  const freeShippingThreshold = Math.max(0, Number(config?.freeShippingThreshold ?? 499));
+
+  if (freeShippingEnabled && numericSubtotal >= freeShippingThreshold) {
+    return 0;
+  }
+  return shippingFee;
+}
+
+function computeOrderTotal(items, shippingFee = 0) {
+  const subtotal = (items || []).reduce(
     (sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 1),
     0
   );
+  return subtotal + Math.max(0, Number(shippingFee || 0));
 }
 
 function validateRequestedItem(item) {
@@ -39,6 +55,16 @@ async function decrementStockForOrder(Product, items) {
   );
 }
 
+async function restoreStockForOrder(Product, items) {
+  await Promise.all(
+    (items || []).map((item) =>
+      Product.findByIdAndUpdate(item.productId, {
+        $inc: { stock: Number(item.quantity || 1) }
+      })
+    )
+  );
+}
+
 async function ensureStockAvailable(Product, items) {
   for (const item of items || []) {
     const product = await Product.findById(item.productId);
@@ -49,9 +75,11 @@ async function ensureStockAvailable(Product, items) {
 }
 
 module.exports = {
+  computeShippingFee,
   computeOrderTotal,
   validateRequestedItem,
   validateProductForOrder,
   decrementStockForOrder,
+  restoreStockForOrder,
   ensureStockAvailable,
 };
