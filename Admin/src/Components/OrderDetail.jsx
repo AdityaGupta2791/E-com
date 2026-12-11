@@ -99,7 +99,18 @@ const OrderDetail = () => {
         setOrder(res.data.order)
         setStatusDraft(res.data.order.orderStatus)
       }
-      showToast("Order status updated")
+      const emailStatus = res?.data?.emailNotification?.status
+      if (emailStatus === "sent") {
+        showToast("Order status updated and customer emailed")
+      } else if (emailStatus === "failed") {
+        showToast("Order status updated, but email failed. Check the backend logs.")
+      } else if (emailStatus === "skipped") {
+        showToast("Order status updated, but email was skipped. Check customer email and Resend config.")
+      } else if (!emailStatus) {
+        showToast("Order updated, but backend returned no email result. Restart the latest backend.")
+      } else {
+        showToast("Order status updated")
+      }
     } catch (err) {
       showToast(err?.response?.data?.message || "Failed to update order status")
     } finally {

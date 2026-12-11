@@ -91,7 +91,7 @@ async function sendOrderEmail({ user, subject, title, intro, order, statusMessag
   const recipient = user?.email;
   if (!recipient) {
     console.warn(`[email] Cannot send order ${getOrderNumber(order)} notification: customer email is missing.`);
-    return;
+    return { status: 'skipped', reason: 'missing_recipient' };
   }
 
   const orderNumber = getOrderNumber(order);
@@ -132,11 +132,14 @@ async function sendOrderEmail({ user, subject, title, intro, order, statusMessag
 
   try {
     const result = await sendEmail({ to: recipient, subject, html, text });
-    if (!result?.skipped) {
-      console.info(`[email] Sent notification for order ${orderNumber}.`);
+    if (result?.skipped) {
+      return { status: 'skipped', reason: 'not_configured' };
     }
+    console.info(`[email] Sent notification for order ${orderNumber}.`);
+    return { status: 'sent' };
   } catch (err) {
     console.error(`[email] Failed order ${orderNumber} notification:`, err.message);
+    return { status: 'failed' };
   }
 }
 
@@ -154,18 +157,45 @@ function sendOrderConfirmationEmail(order, user) {
 
 function sendOrderStatusEmail(order, user, status) {
   const orderNumber = getOrderNumber(order);
-  const isDelivered = status === 'delivered';
-  const title = isDelivered ? 'Your order has been delivered' : 'Your order has shipped';
-  const statusMessage = isDelivered
-    ? 'Your order has been marked delivered. We hope you enjoy your purchase.'
-    : 'Your order is on its way.';
+  const statusCopy = {
+    pending: {
+      label: 'Pending',
+      title: 'Your order is awaiting processing',
+      message: 'Your order is pending and will be processed soon.',
+    },
+    processing: {
+      label: 'Being prepared',
+      title: 'Your order is being prepared',
+      message: 'We have started preparing your order.',
+    },
+    shipped: {
+      label: 'Shipped',
+      title: 'Your order has shipped',
+      message: 'Your order is on its way.',
+    },
+    delivered: {
+      label: 'Delivered',
+      title: 'Your order has been delivered',
+      message: 'Your order has been marked delivered. We hope you enjoy your purchase.',
+    },
+    cancelled: {
+      label: 'Cancelled',
+      title: 'Your order has been cancelled',
+      message: 'Your order has been cancelled. Please contact us if you have questions.',
+    },
+  }[status];
+
+  if (!statusCopy) {
+    return Promise.resolve({ status: 'skipped', reason: 'unsupported_status' });
+  }
+
   return sendOrderEmail({
     user,
-    subject: `${isDelivered ? 'Delivered' : 'Shipped'} - order #${orderNumber}`,
-    title,
+    subject: `${statusCopy.label} - order #${orderNumber}`,
+    title: statusCopy.title,
     intro: `There is an update to your order #${orderNumber}.`,
     order,
-    statusMessage,
+    statusMessage: statusCopy.message,
   });
 }
 

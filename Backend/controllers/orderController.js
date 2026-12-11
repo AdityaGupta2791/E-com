@@ -1,6 +1,7 @@
 const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
 const Product = require('../models/productModel');
+const User = require('../models/userModel');
 const {
   decrementStockForOrder,
   restoreStockForOrder,
@@ -273,16 +274,16 @@ const updateOrderStatus = async (req, res) => {
 
     order.orderStatus = orderStatus;
     await order.save();
+    const customer = await User.findById(order.user).select('name email');
     await order.populate('user', '-password');
     await order.populate('products.productId');
 
-    if (orderStatus === 'shipped' || orderStatus === 'delivered') {
-      await sendOrderStatusEmail(order, order.user, orderStatus);
-    }
+    const emailNotification = await sendOrderStatusEmail(order, customer, orderStatus);
 
     return res.status(200).json({
       success: true,
       message: 'Order status updated',
+      emailNotification,
       order
     });
   } catch (err) {
