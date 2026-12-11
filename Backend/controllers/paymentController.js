@@ -2,6 +2,7 @@ const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
 const Product = require('../models/productModel');
 const Payment = require('../models/paymentModel');
+const User = require('../models/userModel');
 const { getRazorpayInstance } = require('../config/razorpay');
 const {
   verifyCheckoutSignature,
@@ -13,6 +14,7 @@ const {
   prepareOrderCheckout
 } = require('../utils/orderUtils');
 const { getOrCreateDeliveryConfig } = require('./deliveryController');
+const { sendOrderConfirmationEmail } = require('../services/orderEmailService');
 
 const TERMINAL_PAYMENT_STATUSES = ['paid', 'failed', 'refunded'];
 
@@ -273,6 +275,8 @@ const verifyRazorpayPayment = async (req, res) => {
       // ignore cart clear errors
     }
 
+    await sendOrderConfirmationEmail(order, req.user);
+
     return res.status(200).json({ success: true, order });
   } catch (err) {
     console.error('verifyRazorpayPayment error:', err.message);
@@ -334,10 +338,12 @@ const razorpayWebhook = async (req, res) => {
       }
 
       let order = claimed.orderId ? await Order.findById(claimed.orderId) : null;
+      let orderWasJustConfirmed = false;
       if (!order && claimed.checkoutSnapshot) {
         order = await createOrderFromSnapshot(claimed.userId, claimed.checkoutSnapshot);
         claimed.orderId = order._id;
         await claimed.save();
+        orderWasJustConfirmed = true;
         const stockError = await ensureStockAvailable(Product, order.products);
         if (!stockError) {
           await decrementStockForOrder(Product, order.products);
@@ -351,6 +357,7 @@ const razorpayWebhook = async (req, res) => {
         const stockError = await ensureStockAvailable(Product, order.products);
         order.paymentStatus = 'paid';
         await order.save();
+        orderWasJustConfirmed = true;
         if (!stockError) {
           await decrementStockForOrder(Product, order.products);
           try {
@@ -359,6 +366,11 @@ const razorpayWebhook = async (req, res) => {
             // ignore
           }
         }
+      }
+
+      if (orderWasJustConfirmed && order) {
+        const customer = await User.findById(order.user || claimed.userId).select('name email');
+        await sendOrderConfirmationEmail(order, customer);
       }
     } else if (event === 'payment.failed') {
       payment.status = 'failed';

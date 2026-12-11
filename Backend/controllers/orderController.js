@@ -7,6 +7,7 @@ const {
   prepareOrderCheckout,
 } = require('../utils/orderUtils');
 const { getOrCreateDeliveryConfig } = require('./deliveryController');
+const { sendOrderConfirmationEmail, sendOrderStatusEmail } = require('../services/orderEmailService');
 
 const ALLOWED_ORDER_STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
 
@@ -69,6 +70,10 @@ const placeOrder = async (req, res) => {
         // ignore cart clearing errors
       }
       await decrementStockForOrder(Product, items);
+    }
+
+    if (paymentMethod === 'cod') {
+      await sendOrderConfirmationEmail(order, req.user);
     }
 
     return res.status(201).json({
@@ -270,6 +275,10 @@ const updateOrderStatus = async (req, res) => {
     await order.save();
     await order.populate('user', '-password');
     await order.populate('products.productId');
+
+    if (orderStatus === 'shipped' || orderStatus === 'delivered') {
+      await sendOrderStatusEmail(order, order.user, orderStatus);
+    }
 
     return res.status(200).json({
       success: true,
