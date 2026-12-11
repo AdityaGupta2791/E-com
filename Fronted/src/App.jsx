@@ -7,6 +7,7 @@ import Product from './pages/Product.jsx';
 import Cart from './pages/Cart.jsx';
 import Checkout from './pages/Checkout.jsx';
 import Orders from './pages/Orders.jsx';
+import OrderDetail from './pages/OrderDetail.jsx';
 import Auth from './pages/Auth.jsx';
 import NotFound from './pages/NotFound.jsx';
 import PrivacyPolicy from './pages/PrivacyPolicy.jsx';
@@ -37,6 +38,14 @@ function App() {
               element={
                 <RequireAuth>
                   <Orders />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/orders/:orderId"
+              element={
+                <RequireAuth>
+                  <OrderDetail />
                 </RequireAuth>
               }
             />

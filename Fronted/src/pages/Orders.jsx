@@ -169,6 +169,13 @@ function Orders() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/orders/${order._id}`}
+                    state={{ autoPrintInvoice: true }}
+                    className="ui-btn-outline rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-wide"
+                  >
+                    Download / Print Invoice
+                  </Link>
                   {canRetryPayment(order) ? (
                     <button
                       type="button"

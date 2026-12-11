@@ -102,6 +102,24 @@ const getUserOrders = async (req, res) => {
   }
 };
 
+// Get one order belonging to the logged-in user
+const getUserOrderById = async (req, res) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.orderId, user: req.user._id })
+      .populate('products.productId');
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    return res.status(200).json({ success: true, order });
+  } catch (err) {
+    if (err.name === 'CastError') {
+      return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    console.error('getUserOrderById error:', err.message);
+    return res.status(500).json({ success: false, error: 'Server error' });
+  }
+};
+
 // Get one order by id (admin only)
 const getOrderById = async (req, res) => {
   try {
@@ -270,6 +288,7 @@ const updateOrderStatus = async (req, res) => {
 module.exports = {
   placeOrder,
   getUserOrders,
+  getUserOrderById,
   getAllOrders,
   getOrderById,
   cancelUserOrder,
