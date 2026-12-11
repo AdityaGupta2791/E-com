@@ -2,12 +2,9 @@ const Order = require('../models/orderModel');
 const Cart = require('../models/cartModel');
 const Product = require('../models/productModel');
 const {
-  computeShippingFee,
-  computeOrderTotal,
-  validateRequestedItem,
-  validateProductForOrder,
   decrementStockForOrder,
   restoreStockForOrder,
+  prepareOrderCheckout,
 } = require('../utils/orderUtils');
 const { getOrCreateDeliveryConfig } = require('./deliveryController');
 
@@ -34,51 +31,21 @@ const placeOrder = async (req, res) => {
       });
     }
 
-    let requestedItems = products;
-    if (!requestedItems || !Array.isArray(requestedItems) || requestedItems.length === 0) {
-      const cart = await Cart.findOne({ user: userId });
-      if (!cart || cart.products.length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: 'No products provided or no items in cart'
-        });
-      }
-      requestedItems = cart.products;
-    }
-
-    const items = [];
-    for (const entry of requestedItems) {
-      const requestError = validateRequestedItem(entry);
-      if (requestError) {
-        return res.status(400).json({
-          success: false,
-          message: requestError
-        });
-      }
-
-      const quantity = Number(entry.quantity);
-      const size = entry.size || '';
-      const product = await Product.findById(entry.productId);
-      const productError = validateProductForOrder(product, size, quantity);
-      if (productError) {
-        return res.status(productError.status).json({
-          success: false,
-          message: productError.message
-        });
-      }
-
-      items.push({
-        productId: entry.productId,
-        size,
-        quantity,
-        price: Number(product.new_price || 0),
-        name: product.name || ''
+    const prepared = await prepareOrderCheckout({
+      Cart,
+      Product,
+      userId,
+      requestedProducts: products,
+      deliveryConfig
+    });
+    if (prepared.error) {
+      return res.status(prepared.error.status).json({
+        success: false,
+        message: prepared.error.message
       });
     }
 
-    const subtotalAmount = computeOrderTotal(items);
-    const shippingFee = computeShippingFee(subtotalAmount, deliveryConfig);
-    const finalAmount = computeOrderTotal(items, shippingFee);
+    const { items, subtotalAmount, shippingFee, totalAmount } = prepared;
 
     // For COD: order is final on creation — paid on delivery.
     // For Razorpay: stock and cart commit only after payment verification.
@@ -87,7 +54,7 @@ const placeOrder = async (req, res) => {
       products: items,
       subtotalAmount,
       shippingFee,
-      totalAmount: finalAmount,
+      totalAmount,
       address,
       paymentMethod,
       paymentStatus: 'pending'

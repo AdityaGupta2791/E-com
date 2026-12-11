@@ -5,7 +5,7 @@ const paymentSchema = new mongoose.Schema(
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Order',
-      required: true,
+      default: null,
       index: true
     },
     userId: {
@@ -63,6 +63,9 @@ const paymentSchema = new mongoose.Schema(
     },
     refundedAt: {
       type: Date
+    },
+    checkoutSnapshot: {
+      type: mongoose.Schema.Types.Mixed
     },
     raw: {
       type: mongoose.Schema.Types.Mixed

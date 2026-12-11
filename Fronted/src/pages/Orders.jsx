@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useCart } from '../context/CartContext.jsx';
 import { getImageUrl } from '../utils/images.js';
 import { OrdersSkeleton } from '../components/Skeletons.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { executeRazorpayPayment } from '../utils/razorpay.js';
 
 const orderSteps = ['pending', 'processing', 'shipped', 'delivered'];
 
@@ -14,12 +16,14 @@ function getStepIndex(status) {
 }
 
 function Orders() {
-  const { isAuthed } = useAuth();
+  const { isAuthed, user } = useAuth();
+  const { fetchCart } = useCart();
   const { addToast } = useToast();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [cancellingId, setCancellingId] = useState('');
+  const [retryingId, setRetryingId] = useState('');
 
   useEffect(() => {
     let isMounted = true;
@@ -46,6 +50,52 @@ function Orders() {
   }, [isAuthed]);
 
   const canCancel = (status) => status === 'pending' || status === 'processing';
+  const canRetryPayment = (order) =>
+    order?.paymentMethod === 'razorpay' &&
+    ['pending', 'failed'].includes(order?.paymentStatus) &&
+    order?.orderStatus !== 'cancelled';
+
+  const retryPayment = async (order) => {
+    setError('');
+    setRetryingId(order._id);
+    try {
+      const verifyData = await executeRazorpayPayment({
+        api,
+        initEndpoint: '/payments/razorpay/order',
+        initPayload: { orderId: order._id },
+        description: `Order #${order._id.slice(-6)}`,
+        prefill: {
+          name: order?.address?.fullName || user?.name || '',
+          email: user?.email || '',
+          contact: order?.address?.phone || '',
+        },
+        dismissMessage: 'Payment cancelled. You can complete it anytime before cancellation.',
+      });
+      if (verifyData?.order?._id) {
+        setOrders((prev) =>
+          prev.map((entry) =>
+            entry._id === verifyData.order._id
+              ? { ...entry, paymentStatus: verifyData.order.paymentStatus }
+              : entry
+          )
+        );
+      } else {
+        const res = await api.get('/orders/user');
+        setOrders(res?.data?.orders || []);
+      }
+      fetchCart();
+      addToast('Payment successful. Order confirmed.', 'success');
+    } catch (err) {
+      const message =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Payment failed.';
+      addToast(message, 'error');
+    } finally {
+      setRetryingId('');
+    }
+  };
 
   const cancelOrder = async (orderId) => {
     setError('');
@@ -106,24 +156,48 @@ function Orders() {
                   <p className="text-xs text-slate-500">
                     {new Date(order.createdAt).toLocaleString()}
                   </p>
-                  <p className="text-xs font-semibold uppercase text-teal-700">
-                    Payment: {order.paymentStatus || 'pending'}
+                  <p
+                    className={`text-xs font-semibold uppercase ${
+                      order.paymentStatus === 'failed'
+                        ? 'text-rose-600'
+                        : order.paymentStatus === 'paid'
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    Payment: {order.paymentStatus || 'pending'} ({order.paymentMethod || 'cod'})
                   </p>
                 </div>
-                {canCancel(order.orderStatus) ? (
-                  <button
-                    type="button"
-                    disabled={cancellingId === order._id}
-                    onClick={() => cancelOrder(order._id)}
-                    className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {cancellingId === order._id ? 'Cancelling...' : 'Cancel order'}
-                  </button>
-                ) : order.orderStatus === 'cancelled' ? (
-                  <span className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700">
-                    Order was cancelled
-                  </span>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {canRetryPayment(order) ? (
+                    <button
+                      type="button"
+                      disabled={retryingId === order._id}
+                      onClick={() => retryPayment(order)}
+                      className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {retryingId === order._id
+                        ? 'Opening Razorpay...'
+                        : order.paymentStatus === 'failed'
+                        ? 'Retry payment'
+                        : 'Complete payment'}
+                    </button>
+                  ) : null}
+                  {canCancel(order.orderStatus) ? (
+                    <button
+                      type="button"
+                      disabled={cancellingId === order._id}
+                      onClick={() => cancelOrder(order._id)}
+                      className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {cancellingId === order._id ? 'Cancelling...' : 'Cancel order'}
+                    </button>
+                  ) : order.orderStatus === 'cancelled' ? (
+                    <span className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700">
+                      Order was cancelled
+                    </span>
+                  ) : null}
+                </div>
               </div>
               {order.orderStatus !== 'cancelled' ? (
                 <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">

@@ -9,10 +9,97 @@ const {
 } = require('../utils/razorpaySignature');
 const {
   decrementStockForOrder,
-  ensureStockAvailable
+  ensureStockAvailable,
+  prepareOrderCheckout
 } = require('../utils/orderUtils');
+const { getOrCreateDeliveryConfig } = require('./deliveryController');
 
 const TERMINAL_PAYMENT_STATUSES = ['paid', 'failed', 'refunded'];
+
+async function createOrderFromSnapshot(userId, snapshot) {
+  return Order.create({
+    user: userId,
+    products: snapshot.products,
+    subtotalAmount: snapshot.subtotalAmount,
+    shippingFee: snapshot.shippingFee,
+    totalAmount: snapshot.totalAmount,
+    address: snapshot.address,
+    paymentMethod: 'razorpay',
+    paymentStatus: 'paid'
+  });
+}
+
+// POST /payments/razorpay/checkout
+// Initiates a Razorpay order from the user's cart/items BEFORE creating an internal Order.
+// An internal Order is only created once payment is verified or captured via webhook.
+const initiateRazorpayCheckout = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { products, address } = req.body || {};
+
+    if (!address || !address.fullName || !address.phone || !address.addressLine1) {
+      return res.status(400).json({ success: false, message: 'Shipping address is required' });
+    }
+
+    const deliveryConfig = await getOrCreateDeliveryConfig();
+    const prepared = await prepareOrderCheckout({
+      Cart,
+      Product,
+      userId,
+      requestedProducts: products,
+      deliveryConfig
+    });
+    if (prepared.error) {
+      return res.status(prepared.error.status).json({
+        success: false,
+        message: prepared.error.message
+      });
+    }
+
+    const { items, subtotalAmount, shippingFee, totalAmount } = prepared;
+    const amountPaise = Math.round(Number(totalAmount) * 100);
+    const currency = 'INR';
+
+    const razorpay = getRazorpayInstance();
+    const receipt = `chk_${String(userId).slice(-8)}_${Date.now()}`;
+    const rzpOrder = await razorpay.orders.create({
+      amount: amountPaise,
+      currency,
+      receipt,
+      notes: { userId: String(userId), flow: 'pre_order_checkout' }
+    });
+
+    const payment = await Payment.create({
+      orderId: null,
+      userId,
+      provider: 'razorpay',
+      providerOrderId: rzpOrder.id,
+      amount: amountPaise,
+      currency,
+      status: 'created',
+      checkoutSnapshot: {
+        products: items,
+        address,
+        subtotalAmount,
+        shippingFee,
+        totalAmount
+      },
+      raw: rzpOrder
+    });
+
+    return res.status(200).json({
+      success: true,
+      key_id: process.env.RAZORPAY_KEY_ID,
+      amount: amountPaise,
+      currency,
+      razorpayOrderId: rzpOrder.id,
+      paymentId: String(payment._id)
+    });
+  } catch (err) {
+    console.error('initiateRazorpayCheckout error:', err.message);
+    return res.status(500).json({ success: false, error: 'Server error' });
+  }
+};
 
 // POST /payments/razorpay/order
 // Creates a Razorpay order for an existing internal order (paymentMethod=razorpay)
@@ -74,7 +161,7 @@ const createRazorpayOrder = async (req, res) => {
 };
 
 // POST /payments/razorpay/verify
-// Verifies signature returned by Razorpay Checkout, then commits the order.
+// Verifies signature returned by Razorpay Checkout, then commits (or creates) the order.
 const verifyRazorpayPayment = async (req, res) => {
   try {
     const userId = req.user._id;
@@ -96,13 +183,19 @@ const verifyRazorpayPayment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Payment record not found' });
     }
 
-    const order = await Order.findOne({ _id: payment.orderId, user: userId });
-    if (!order) {
+    let order = payment.orderId
+      ? await Order.findOne({ _id: payment.orderId, user: userId })
+      : null;
+
+    if (payment.orderId && !order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
     // Idempotency: already finalized
-    if (order.paymentStatus === 'paid') {
+    if (payment.status === 'paid' && order) {
+      return res.status(200).json({ success: true, order, alreadyPaid: true });
+    }
+    if (order && order.paymentStatus === 'paid') {
       return res.status(200).json({ success: true, order, alreadyPaid: true });
     }
 
@@ -116,32 +209,62 @@ const verifyRazorpayPayment = async (req, res) => {
       payment.status = 'failed';
       payment.errorDescription = 'Invalid signature';
       await payment.save();
-      order.paymentStatus = 'failed';
-      await order.save();
+      if (order) {
+        order.paymentStatus = 'failed';
+        await order.save();
+      }
       return res.status(400).json({ success: false, message: 'Invalid payment signature' });
     }
 
+    const orderItems = order ? order.products : payment.checkoutSnapshot?.products;
+    if (!order && (!payment.checkoutSnapshot || !Array.isArray(orderItems))) {
+      return res.status(400).json({ success: false, message: 'Checkout snapshot missing' });
+    }
+
     // Re-validate stock before committing (TOCTOU guard)
-    const stockError = await ensureStockAvailable(Product, order.products);
+    const stockError = await ensureStockAvailable(Product, orderItems);
     if (stockError) {
       payment.status = 'failed';
       payment.errorDescription = stockError.message;
       await payment.save();
-      order.paymentStatus = 'failed';
-      await order.save();
+      if (order) {
+        order.paymentStatus = 'failed';
+        await order.save();
+      }
       return res.status(stockError.status).json({
         success: false,
         message: `${stockError.message}. Please contact support for refund.`
       });
     }
 
-    payment.providerPaymentId = razorpay_payment_id;
-    payment.providerSignature = razorpay_signature;
-    payment.status = 'paid';
-    await payment.save();
+    const claimed = await Payment.findOneAndUpdate(
+      { _id: payment._id, status: { $ne: 'paid' } },
+      {
+        $set: {
+          providerPaymentId: razorpay_payment_id,
+          providerSignature: razorpay_signature,
+          status: 'paid'
+        }
+      },
+      { new: true }
+    );
 
-    order.paymentStatus = 'paid';
-    await order.save();
+    if (!claimed) {
+      const freshPayment = await Payment.findById(payment._id);
+      const existingOrder = freshPayment?.orderId
+        ? await Order.findById(freshPayment.orderId)
+        : null;
+      return res.status(200).json({ success: true, order: existingOrder, alreadyPaid: true });
+    }
+
+    if (order) {
+      order.paymentStatus = 'paid';
+      await order.save();
+    } else {
+      order = await createOrderFromSnapshot(userId, payment.checkoutSnapshot);
+      claimed.orderId = order._id;
+      await claimed.save();
+    }
 
     await decrementStockForOrder(Product, order.products);
     try {
@@ -193,32 +316,48 @@ const razorpayWebhook = async (req, res) => {
       return res.status(200).json({ received: true, idempotent: true });
     }
 
-    const order = await Order.findById(payment.orderId);
-    if (!order) {
-      return res.status(200).json({ received: true });
-    }
-
     if (event === 'payment.captured' || event === 'payment.authorized') {
-      payment.providerPaymentId = paymentEntity.id;
-      payment.method = paymentEntity.method || '';
-      payment.status = 'paid';
-      payment.raw = paymentEntity;
-      await payment.save();
+      const claimed = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: { $nin: TERMINAL_PAYMENT_STATUSES } },
+        {
+          $set: {
+            providerPaymentId: paymentEntity.id,
+            method: paymentEntity.method || '',
+            status: 'paid',
+            raw: paymentEntity
+          }
+        },
+        { new: true }
+      );
+      if (!claimed) {
+        return res.status(200).json({ received: true, idempotent: true });
+      }
 
-      if (order.paymentStatus !== 'paid') {
+      let order = claimed.orderId ? await Order.findById(claimed.orderId) : null;
+      if (!order && claimed.checkoutSnapshot) {
+        order = await createOrderFromSnapshot(claimed.userId, claimed.checkoutSnapshot);
+        claimed.orderId = order._id;
+        await claimed.save();
         const stockError = await ensureStockAvailable(Product, order.products);
         if (!stockError) {
-          order.paymentStatus = 'paid';
-          await order.save();
+          await decrementStockForOrder(Product, order.products);
+        }
+        try {
+          await Cart.findOneAndDelete({ user: claimed.userId });
+        } catch (e) {
+          // ignore
+        }
+      } else if (order && order.paymentStatus !== 'paid') {
+        const stockError = await ensureStockAvailable(Product, order.products);
+        order.paymentStatus = 'paid';
+        await order.save();
+        if (!stockError) {
           await decrementStockForOrder(Product, order.products);
           try {
             await Cart.findOneAndDelete({ user: order.user });
           } catch (e) {
             // ignore
           }
-        } else {
-          order.paymentStatus = 'paid'; // money received; stock conflict needs manual ops
-          await order.save();
         }
       }
     } else if (event === 'payment.failed') {
@@ -228,9 +367,12 @@ const razorpayWebhook = async (req, res) => {
       payment.raw = paymentEntity;
       await payment.save();
 
-      if (order.paymentStatus === 'pending') {
-        order.paymentStatus = 'failed';
-        await order.save();
+      if (payment.orderId) {
+        const order = await Order.findById(payment.orderId);
+        if (order && order.paymentStatus === 'pending') {
+          order.paymentStatus = 'failed';
+          await order.save();
+        }
       }
     }
 
@@ -302,6 +444,7 @@ const refundPayment = async (req, res) => {
 };
 
 module.exports = {
+  initiateRazorpayCheckout,
   createRazorpayOrder,
   verifyRazorpayPayment,
   razorpayWebhook,

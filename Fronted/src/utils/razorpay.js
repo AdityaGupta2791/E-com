@@ -74,3 +74,52 @@ export function openRazorpayCheckout({
   rzp.open();
   return rzp;
 }
+
+export async function executeRazorpayPayment({
+  api,
+  initEndpoint,
+  initPayload,
+  description,
+  prefill,
+  dismissMessage = 'Payment cancelled. No order was placed.',
+}) {
+  const scriptOk = await loadRazorpayScript();
+  if (!scriptOk) {
+    throw new Error('Failed to load payment gateway. Check your connection and try again.');
+  }
+
+  const initRes = await api.post(initEndpoint, initPayload);
+  const { key_id, amount, currency, razorpayOrderId } = initRes.data || {};
+  if (!key_id || !razorpayOrderId) {
+    throw new Error('Unable to initiate Razorpay payment.');
+  }
+
+  return new Promise((resolve, reject) => {
+    openRazorpayCheckout({
+      keyId: key_id,
+      amount,
+      currency,
+      razorpayOrderId,
+      name: 'E-com Store',
+      description: description || 'Order payment',
+      prefill: prefill || {},
+      onSuccess: async (response) => {
+        try {
+          const verifyRes = await api.post('/payments/razorpay/verify', {
+            razorpay_order_id: response.razorpay_order_id,
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_signature: response.razorpay_signature,
+          });
+          resolve(verifyRes?.data);
+        } catch (err) {
+          reject(err);
+        }
+      },
+      onDismiss: () => reject(new Error(dismissMessage)),
+      onFailure: (resp) => {
+        const desc = resp?.error?.description || 'Payment failed.';
+        reject(new Error(desc));
+      },
+    });
+  });
+}

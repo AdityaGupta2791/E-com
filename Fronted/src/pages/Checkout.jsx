@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useCart } from '../context/CartContext.jsx';
 import { useProducts } from '../context/ProductContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { loadRazorpayScript, openRazorpayCheckout } from '../utils/razorpay.js';
+import { executeRazorpayPayment } from '../utils/razorpay.js';
 
 const defaultDeliveryConfig = {
   shippingFee: 49,
@@ -178,49 +178,6 @@ function Checkout() {
     navigate('/orders');
   };
 
-  const payWithRazorpay = async (internalOrderId) => {
-    const scriptOk = await loadRazorpayScript();
-    if (!scriptOk) {
-      throw new Error('Failed to load payment gateway. Check your connection and try again.');
-    }
-
-    const initRes = await api.post('/payments/razorpay/order', { orderId: internalOrderId });
-    const { key_id, amount, currency, razorpayOrderId } = initRes.data || {};
-
-    return new Promise((resolve, reject) => {
-      openRazorpayCheckout({
-        keyId: key_id,
-        amount,
-        currency,
-        razorpayOrderId,
-        name: 'E-com Store',
-        description: `Order #${internalOrderId}`,
-        prefill: {
-          name: form.fullName.trim() || user?.name || '',
-          email: user?.email || '',
-          contact: form.phone.trim(),
-        },
-        onSuccess: async (response) => {
-          try {
-            await api.post('/payments/razorpay/verify', {
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            });
-            resolve();
-          } catch (err) {
-            reject(err);
-          }
-        },
-        onDismiss: () => reject(new Error('Payment cancelled. You can retry from your orders page.')),
-        onFailure: (resp) => {
-          const desc = resp?.error?.description || 'Payment failed.';
-          reject(new Error(desc));
-        },
-      });
-    });
-  };
-
   const onSubmit = async (event) => {
     event.preventDefault();
     setSubmitted(true);
@@ -237,19 +194,26 @@ function Checkout() {
 
     setLoading(true);
     try {
-      const orderRes = await api.post('/orders', {
-        address: buildAddress(),
-        paymentMethod: form.paymentMethod,
-      });
-      const createdOrder = orderRes?.data?.order;
-
+      const address = buildAddress();
       if (form.paymentMethod === 'razorpay') {
-        if (!createdOrder?._id) {
-          throw new Error('Order could not be created.');
-        }
-        await payWithRazorpay(createdOrder._id);
+        await executeRazorpayPayment({
+          api,
+          initEndpoint: '/payments/razorpay/checkout',
+          initPayload: { address },
+          description: 'Store Checkout',
+          prefill: {
+            name: form.fullName.trim() || user?.name || '',
+            email: user?.email || '',
+            contact: form.phone.trim(),
+          },
+          dismissMessage: 'Payment cancelled. No order was placed.',
+        });
         finalizeOrder('Payment successful. Order placed.');
       } else {
+        await api.post('/orders', {
+          address,
+          paymentMethod: 'cod',
+        });
         finalizeOrder('Order placed successfully.');
       }
     } catch (err) {

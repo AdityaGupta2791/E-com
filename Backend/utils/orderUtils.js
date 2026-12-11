@@ -74,6 +74,53 @@ async function ensureStockAvailable(Product, items) {
   return null;
 }
 
+async function prepareOrderCheckout({
+  Cart,
+  Product,
+  userId,
+  requestedProducts,
+  deliveryConfig
+}) {
+  let requestedItems = requestedProducts;
+  if (!requestedItems || !Array.isArray(requestedItems) || requestedItems.length === 0) {
+    const cart = await Cart.findOne({ user: userId });
+    if (!cart || cart.products.length === 0) {
+      return { error: { status: 400, message: 'No products provided or no items in cart' } };
+    }
+    requestedItems = cart.products;
+  }
+
+  const items = [];
+  for (const entry of requestedItems) {
+    const requestError = validateRequestedItem(entry);
+    if (requestError) {
+      return { error: { status: 400, message: requestError } };
+    }
+
+    const quantity = Number(entry.quantity);
+    const size = entry.size || '';
+    const product = await Product.findById(entry.productId);
+    const productError = validateProductForOrder(product, size, quantity);
+    if (productError) {
+      return { error: productError };
+    }
+
+    items.push({
+      productId: entry.productId,
+      size,
+      quantity,
+      price: Number(product.new_price || 0),
+      name: product.name || ''
+    });
+  }
+
+  const subtotalAmount = computeOrderTotal(items);
+  const shippingFee = computeShippingFee(subtotalAmount, deliveryConfig);
+  const totalAmount = computeOrderTotal(items, shippingFee);
+
+  return { items, subtotalAmount, shippingFee, totalAmount };
+}
+
 module.exports = {
   computeShippingFee,
   computeOrderTotal,
@@ -82,4 +129,5 @@ module.exports = {
   decrementStockForOrder,
   restoreStockForOrder,
   ensureStockAvailable,
+  prepareOrderCheckout,
 };
