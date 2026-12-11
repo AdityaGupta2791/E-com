@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import ProductCard from '../components/ProductCard.jsx';
 import { ProductGridSkeleton } from '../components/Skeletons.jsx';
 import { useProducts } from '../context/ProductContext.jsx';
+import { filterProductsBySearch, sortProductsByPrice } from '../utils/productFilters.js';
 import heroImage from '../assets/hero_image.png';
 
 function Home() {
   const [category, setCategory] = useState('all');
+  const [search, setSearch] = useState('');
+  const [sortOrder, setSortOrder] = useState('default');
   const { products, loading, error, loaded, fetchProducts } = useProducts();
 
   useEffect(() => {
@@ -20,11 +23,14 @@ function Home() {
   }, [products]);
 
   const visible = useMemo(() => {
-    if (category === 'all') return products;
-    return products.filter(
-      (item) => item.category && item.category.toLowerCase() === category.toLowerCase()
-    );
-  }, [products, category]);
+    const categoryProducts =
+      category === 'all'
+        ? products
+        : products.filter(
+            (item) => item.category && item.category.toLowerCase() === category.toLowerCase()
+          );
+    return sortProductsByPrice(filterProductsBySearch(categoryProducts, search), sortOrder);
+  }, [products, category, search, sortOrder]);
 
   return (
     <section className="space-y-10">
@@ -64,25 +70,49 @@ function Home() {
         </div>
       </div>
 
-      <div id="products" className="flex flex-wrap items-center justify-between gap-3">
+      <div id="products" className="space-y-4">
         <div>
           <h2 className="text-3xl font-semibold text-slate-900">Explore Products</h2>
           <p className="ui-muted text-sm">Browse the latest catalog synced from your backend.</p>
         </div>
-        <label className="text-sm font-semibold text-slate-700">
-          Category
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            className="ui-select ml-2 min-w-40"
-          >
-            {categories.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(10rem,1fr)_minmax(12rem,1fr)]">
+          <label className="text-sm font-semibold text-slate-700">
+            Search products
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by name or keyword"
+              className="ui-input mt-1"
+            />
+          </label>
+          <label className="text-sm font-semibold text-slate-700">
+            Category
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              className="ui-select mt-1 capitalize"
+            >
+              {categories.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-semibold text-slate-700">
+            Sort by
+            <select
+              value={sortOrder}
+              onChange={(event) => setSortOrder(event.target.value)}
+              className="ui-select mt-1"
+            >
+              <option value="default">Default</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+            </select>
+          </label>
+        </div>
       </div>
 
       {loading && !loaded ? (
